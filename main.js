@@ -5,37 +5,109 @@ import { TouchControls } from './touch_controls.js';
 
 // Scene setup
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x87ceeb); // Sky blue (Realistic/Day)
-scene.fog = new THREE.Fog(0x87ceeb, 10, 100); // Add fog for depth
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.Fog(0x87ceeb, 50, 500);
 
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
 
-// Lighting
+// Lighting (Kept for compatibility, though BasicMaterial ignores it)
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
 scene.add(ambientLight);
-const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
-directionalLight.position.set(50, 100, 50);
-directionalLight.castShadow = true;
-scene.add(directionalLight);
 
 // Initialize World
 const world = new World(scene);
 
-// Simple Bus (Placeholder)
-const busGeometry = new THREE.BoxGeometry(2, 3, 6);
-const busMaterial = new THREE.MeshStandardMaterial({ color: 0xff0000 }); // Red bus
-const bus = new THREE.Mesh(busGeometry, busMaterial);
-bus.position.y = 1.5;
+// Create Detailed Bus (Basic Material)
+function createBus() {
+    const busGroup = new THREE.Group();
+
+    // 1. Chassis Body
+    const bodyGeo = new THREE.BoxGeometry(2.5, 3, 8);
+    const bodyMat = new THREE.MeshBasicMaterial({ color: 0xcc0000 });
+    const body = new THREE.Mesh(bodyGeo, bodyMat);
+    body.position.y = 1.8;
+    busGroup.add(body);
+
+    // 2. Windows
+    const glassMat = new THREE.MeshBasicMaterial({ color: 0x88ccff, transparent: true, opacity: 0.6 });
+
+    const sideWindowGeo = new THREE.PlaneGeometry(6.5, 1.2);
+    const leftWindow = new THREE.Mesh(sideWindowGeo, glassMat);
+    leftWindow.position.set(-1.26, 2.5, 0);
+    leftWindow.rotation.y = -Math.PI / 2;
+    busGroup.add(leftWindow);
+
+    const rightWindow = new THREE.Mesh(sideWindowGeo, glassMat);
+    rightWindow.position.set(1.26, 2.5, 0);
+    rightWindow.rotation.y = Math.PI / 2;
+    busGroup.add(rightWindow);
+
+    const frontBackGeo = new THREE.PlaneGeometry(2.3, 1.2);
+    const frontWindow = new THREE.Mesh(frontBackGeo, glassMat);
+    frontWindow.position.set(0, 2.5, 4.01);
+    busGroup.add(frontWindow);
+
+    const backWindow = new THREE.Mesh(frontBackGeo, glassMat);
+    backWindow.position.set(0, 2.5, -4.01);
+    backWindow.rotation.y = Math.PI;
+    busGroup.add(backWindow);
+
+    // 3. Wheels
+    const wheelGeo = new THREE.CylinderGeometry(0.7, 0.7, 0.5, 24);
+    const wheelMat = new THREE.MeshBasicMaterial({ color: 0x222222 });
+
+    const wheelPositions = [
+        [-1.3, 0.7, 2.5],  // Front Left
+        [1.3, 0.7, 2.5],   // Front Right
+        [-1.3, 0.7, -2.5], // Back Left
+        [1.3, 0.7, -2.5]   // Back Right
+    ];
+
+    wheelPositions.forEach(pos => {
+        const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(...pos);
+        busGroup.add(wheel);
+    });
+
+    // 4. Lights
+    const headlightGeo = new THREE.BoxGeometry(0.4, 0.2, 0.1);
+    const headlightMat = new THREE.MeshBasicMaterial({ color: 0xffff00 }); // Yellow
+
+    const hl1 = new THREE.Mesh(headlightGeo, headlightMat);
+    hl1.position.set(-0.8, 1.5, 4.0);
+    busGroup.add(hl1);
+
+    const hl2 = new THREE.Mesh(headlightGeo, headlightMat);
+    hl2.position.set(0.8, 1.5, 4.0);
+    busGroup.add(hl2);
+
+    const taillightMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+    const tl1 = new THREE.Mesh(headlightGeo, taillightMat);
+    tl1.position.set(-0.8, 1.5, -4.0);
+    busGroup.add(tl1);
+
+    const tl2 = new THREE.Mesh(headlightGeo, taillightMat);
+    tl2.position.set(0.8, 1.5, -4.0);
+    busGroup.add(tl2);
+
+    return busGroup;
+}
+
+const bus = createBus();
+// START POSITION: On the road (between blocks)
+// Blocks at 0, 30. Gap is at 15.
+bus.position.set(15, 0, 0);
 scene.add(bus);
 
 const busController = new BusController(bus);
-const touchControls = new TouchControls();
+const touchControls = new TouchControls(busController);
 
 // Camera Follow Logic
-const cameraOffset = new THREE.Vector3(0, 5, -10); // Behind and above
+const cameraOffset = new THREE.Vector3(0, 8, -15);
 
 // Minimap Setup
 const minimapContainer = document.getElementById('minimap');
@@ -43,32 +115,29 @@ const minimapRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true }
 minimapRenderer.setSize(150, 150);
 minimapContainer.appendChild(minimapRenderer.domElement);
 
-const mapSize = 200;
+const mapSize = 250;
 const minimapCamera = new THREE.OrthographicCamera(
     -mapSize / 2, mapSize / 2, mapSize / 2, -mapSize / 2, 1, 1000
 );
 minimapCamera.position.set(0, 100, 0);
 minimapCamera.lookAt(0, 0, 0);
-minimapCamera.rotation.z = Math.PI;
-minimapCamera.layers.enable(1); // Enable Layer 1 for Minimap
+minimapCamera.layers.enable(1);
 
-// Minimap Arrow Indicator
+// Minimap Arrow
 const arrowShape = new THREE.Shape();
-// Bolder Triangle Shape
-arrowShape.moveTo(0, 2); // Tip
-arrowShape.lineTo(2, -2); // Bottom Right
-arrowShape.lineTo(0, -1); // Bottom Center (indent)
-arrowShape.lineTo(-2, -2); // Bottom Left
-arrowShape.lineTo(0, 2); // Back to Tip
+arrowShape.moveTo(0, 0);
+arrowShape.lineTo(4, -10);
+arrowShape.lineTo(0, -7);
+arrowShape.lineTo(-4, -10);
+arrowShape.lineTo(0, 0);
 
 const arrowGeo = new THREE.ShapeGeometry(arrowShape);
-const arrowMat = new THREE.MeshBasicMaterial({ color: 0xFF0000 }); // Red Arrow
+const arrowMat = new THREE.MeshBasicMaterial({ color: 0xFF0000 });
 const arrow = new THREE.Mesh(arrowGeo, arrowMat);
 arrow.rotation.x = -Math.PI / 2;
-arrow.rotation.z = Math.PI; // Flip arrow to point opposite to bus (since camera is flipped)
-arrow.position.y = 20; // Higher up
-arrow.scale.set(7, 7, 7); // ~20px visual size
-arrow.layers.set(1); // Only visible to cameras with Layer 1 enabled
+arrow.position.y = 50;
+arrow.scale.set(2, 2, 2);
+arrow.layers.set(1);
 bus.add(arrow);
 
 // Animation Loop
@@ -77,7 +146,7 @@ function animate() {
     requestAnimationFrame(animate);
     frame++;
 
-    busController.update();
+    busController.update(world.colliders);
 
     // Update Main Camera
     const relativeOffset = cameraOffset.clone().applyMatrix4(bus.matrixWorld);
@@ -87,14 +156,9 @@ function animate() {
     // Update Minimap Camera
     minimapCamera.position.x = bus.position.x;
     minimapCamera.position.z = bus.position.z;
-    minimapCamera.rotation.z = bus.rotation.y + Math.PI; // Rotate with bus (Flipped)
-    // Note: We don't use lookAt here because it resets rotation.z for OrthographicCamera in some setups, 
-    // but since we are looking straight down, modifying rotation.z works for 2D rotation.
+    minimapCamera.rotation.z = bus.rotation.y + Math.PI;
 
-    // Render Main View
     renderer.render(scene, camera);
-
-    // Render Minimap
     minimapRenderer.render(scene, minimapCamera);
 }
 animate();
