@@ -7,6 +7,7 @@ export class World {
         this.blockSize = 30;
         this.citySize = 20;
         this.colliders = [];
+        this.coins = []; // Store coin meshes
 
         // Generate procedural textures
         this.textures = {
@@ -16,6 +17,58 @@ export class World {
         };
 
         this.createCity();
+        this.spawnCoins(5); // Spawn 5 coins
+    }
+
+    spawnCoins(count) {
+        const coinGeo = new THREE.CylinderGeometry(3.0, 3.0, 0.4, 32); // Doubled size
+        const coinMat = new THREE.MeshBasicMaterial({ color: 0xffd700 });
+
+        const usedLocs = new Set();
+        console.log("Spawning Coins...");
+
+        // FORCE COIN NEAR START (visible immediately)
+        // Bus starts at (15, 0, 0). Let's put one at (15, 0, -60) - 2 blocks away
+        this.createSingleCoin(15, -60, coinGeo, coinMat);
+        usedLocs.add(`15,-60`);
+
+        for (let i = 0; i < count - 1; i++) {
+            let x, z;
+            let attempts = 0;
+            do {
+                const rx = Math.floor(Math.random() * (this.citySize * 2)) - this.citySize;
+                const rz = Math.floor(Math.random() * (this.citySize * 2)) - this.citySize;
+
+                x = rx * this.blockSize + (this.blockSize / 2);
+                z = rz * this.blockSize + (this.blockSize / 2);
+
+                attempts++;
+            } while (usedLocs.has(`${x},${z}`) && attempts < 100);
+
+            usedLocs.add(`${x},${z}`);
+            this.createSingleCoin(x, z, coinGeo, coinMat);
+        }
+    }
+
+    createSingleCoin(x, z, geometry, material) {
+        console.log(`Coin at: ${x}, ${z}`);
+        const coin = new THREE.Mesh(geometry, material);
+        coin.rotation.x = Math.PI / 2;
+        coin.rotation.z = Math.PI / 2;
+        coin.position.set(x, 3.0, z); // Higher (3.0) to avoid ground clipping
+
+        coin.userData = { rotateSpeed: Math.random() * 0.05 + 0.02 };
+
+        const mapIconGeo = new THREE.CircleGeometry(25, 16); // Huge icon
+        const mapIconMat = new THREE.MeshBasicMaterial({ color: 0xffff00 });
+        const mapIcon = new THREE.Mesh(mapIconGeo, mapIconMat);
+        mapIcon.rotation.x = -Math.PI / 2;
+        mapIcon.position.y = 80;
+        mapIcon.layers.set(1);
+        coin.add(mapIcon);
+
+        this.scene.add(coin);
+        this.coins.push(coin);
     }
 
     createAsphaltTexture() {
@@ -23,11 +76,9 @@ export class World {
         canvas.width = 512;
         canvas.height = 512;
         const ctx = canvas.getContext('2d');
-        // Lighter gray for visibility
         ctx.fillStyle = '#444444';
         ctx.fillRect(0, 0, 512, 512);
 
-        // Noise
         for (let i = 0; i < 50000; i++) {
             const val = Math.random() * 50;
             ctx.fillStyle = `rgb(${60 + val}, ${60 + val}, ${60 + val})`;
@@ -71,10 +122,8 @@ export class World {
 
         for (let y = 20; y < 512; y += windowHeight + spacingY) {
             for (let x = 15; x < 256; x += windowWidth + spacingX) {
-                // Window Pane (Bright Blue for BasicMaterial visibility)
                 ctx.fillStyle = '#6688cc';
                 ctx.fillRect(x, y, windowWidth, windowHeight);
-                // Reflection/Detail
                 ctx.fillStyle = '#88aadd';
                 ctx.fillRect(x + 5, y + 5, windowWidth - 10, windowHeight - 10);
             }
@@ -88,14 +137,12 @@ export class World {
     }
 
     createCity() {
-        // Ground - Textured Basic Material
         const groundGeometry = new THREE.PlaneGeometry(2000, 2000);
         const groundMaterial = new THREE.MeshBasicMaterial({ map: this.textures.asphalt });
         const ground = new THREE.Mesh(groundGeometry, groundMaterial);
         ground.rotation.x = -Math.PI / 2;
         this.scene.add(ground);
 
-        // Blocks
         for (let x = -this.citySize; x <= this.citySize; x++) {
             for (let z = -this.citySize; z <= this.citySize; z++) {
                 this.createBlock(x * this.blockSize, z * this.blockSize);
@@ -107,22 +154,19 @@ export class World {
         const buildingWidth = this.blockSize - this.roadWidth;
         const halfSize = this.blockSize / 2;
 
-        // 1. Sidewalk
         const sidewalkGeo = new THREE.BoxGeometry(buildingWidth + 2, 0.4, buildingWidth + 2);
         const sidewalkMat = new THREE.MeshBasicMaterial({ map: this.textures.concrete });
         const sidewalk = new THREE.Mesh(sidewalkGeo, sidewalkMat);
         sidewalk.position.set(x, 0.2, z);
         this.scene.add(sidewalk);
 
-        // 2. Building
         const height = Math.random() * 40 + 10;
         const geometry = new THREE.BoxGeometry(buildingWidth, height, buildingWidth);
         const material = new THREE.MeshBasicMaterial({
-            color: new THREE.Color().setHSL(Math.random(), 0.6, 0.8), // Keep it bright
+            color: new THREE.Color().setHSL(Math.random(), 0.6, 0.8),
             map: this.textures.building
         });
 
-        // Clone texture for independent repeat
         const texture = material.map.clone();
         texture.needsUpdate = true;
         texture.repeat.set(1, height / 20);
@@ -132,11 +176,9 @@ export class World {
         building.position.set(x, height / 2 + 0.4, z);
         this.scene.add(building);
 
-        // Store Collider
         const bbox = new THREE.Box3().setFromObject(building);
         this.colliders.push(bbox);
 
-        // 3. Lane Markings
         const markGeo = new THREE.PlaneGeometry(0.5, 2);
         const markMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
@@ -155,7 +197,6 @@ export class World {
             this.scene.add(mark);
         }
 
-        // 4. Props
         const offset = buildingWidth / 2 + 0.5;
         this.createStreetLamp(x - offset, z - offset, Math.PI / 4);
         if (Math.random() > 0.8) {
@@ -171,18 +212,15 @@ export class World {
         const pole = new THREE.Mesh(poleGeo, poleMat);
         pole.position.set(x, 2.5, z);
         this.scene.add(pole);
-
         const armGeo = new THREE.BoxGeometry(0.1, 0.1, 1.5);
         const arm = new THREE.Mesh(armGeo, poleMat);
         arm.position.set(0, 2.3, 0.5);
         pole.add(arm);
-
         const bulbGeo = new THREE.BoxGeometry(0.3, 0.1, 0.3);
         const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffffaa });
         const bulb = new THREE.Mesh(bulbGeo, bulbMat);
         bulb.position.set(0, 2.2, 1.1);
         pole.add(bulb);
-
         pole.rotation.y = rotation;
     }
 
@@ -192,18 +230,15 @@ export class World {
         const pole = new THREE.Mesh(poleGeo, poleMat);
         pole.position.set(x, 3, z);
         this.scene.add(pole);
-
         const boxGeo = new THREE.BoxGeometry(0.5, 1.5, 0.5);
         const boxMat = new THREE.MeshBasicMaterial({ color: 0x222222 });
         const box = new THREE.Mesh(boxGeo, boxMat);
         box.position.set(0, 2, 0);
         pole.add(box);
-
         const lightGeo = new THREE.CircleGeometry(0.15, 16);
         const redMat = new THREE.MeshBasicMaterial({ color: 0x330000 });
         const yellowMat = new THREE.MeshBasicMaterial({ color: 0x333300 });
         const greenMat = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
-
         const red = new THREE.Mesh(lightGeo, redMat);
         red.position.set(0, 0.4, 0.26);
         box.add(red);
@@ -213,7 +248,6 @@ export class World {
         const green = new THREE.Mesh(lightGeo, greenMat);
         green.position.set(0, -0.4, 0.26);
         box.add(green);
-
         pole.rotation.y = rotation;
     }
 }

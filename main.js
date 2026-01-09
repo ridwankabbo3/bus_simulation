@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { World } from './world.js';
 import { BusController } from './bus_controller.js';
 import { TouchControls } from './touch_controls.js';
+import { GameManager } from './game_manager.js';
 
 // Scene setup
 const scene = new THREE.Scene();
@@ -13,12 +14,11 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
 
-// Lighting (Kept for compatibility, though BasicMaterial ignores it)
-const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-scene.add(ambientLight);
-
 // Initialize World
 const world = new World(scene);
+
+// Initialize Game Manager
+const gameManager = new GameManager();
 
 // Create Detailed Bus (Basic Material)
 function createBus() {
@@ -98,8 +98,6 @@ function createBus() {
 }
 
 const bus = createBus();
-// START POSITION: On the road (between blocks)
-// Blocks at 0, 30. Gap is at 15.
 bus.position.set(15, 0, 0);
 scene.add(bus);
 
@@ -130,7 +128,6 @@ arrowShape.lineTo(4, -10);
 arrowShape.lineTo(0, -7);
 arrowShape.lineTo(-4, -10);
 arrowShape.lineTo(0, 0);
-
 const arrowGeo = new THREE.ShapeGeometry(arrowShape);
 const arrowMat = new THREE.MeshBasicMaterial({ color: 0xFF0000 });
 const arrow = new THREE.Mesh(arrowGeo, arrowMat);
@@ -142,11 +139,36 @@ bus.add(arrow);
 
 // Animation Loop
 let frame = 0;
+let lastTime = performance.now();
+
 function animate() {
     requestAnimationFrame(animate);
+
+    const now = performance.now();
+    const dt = (now - lastTime) / 1000;
+    lastTime = now;
     frame++;
 
-    busController.update(world.colliders);
+    if (gameManager.gameState === 'PLAYING') {
+        busController.update(world.colliders);
+        gameManager.update(dt);
+
+        // Check Coin Collection
+        for (let i = world.coins.length - 1; i >= 0; i--) {
+            const coin = world.coins[i];
+
+            // Animate coin
+            coin.rotation.z += coin.userData.rotateSpeed;
+
+            // Distance Check
+            const dist = bus.position.distanceTo(coin.position);
+            if (dist < 3.5) { // 2.5 bus size + 1.5 coin size approx
+                scene.remove(coin);
+                world.coins.splice(i, 1);
+                gameManager.addScore();
+            }
+        }
+    }
 
     // Update Main Camera
     const relativeOffset = cameraOffset.clone().applyMatrix4(bus.matrixWorld);
